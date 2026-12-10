@@ -74,7 +74,7 @@
     if (d.origine_gs1) lignes.push("Origine GS1 : " + d.origine_gs1);
     if (d.type_usage) lignes.push("Usage : " + d.type_usage);
     if (d.cle_calculee !== undefined) {
-      lignes.push("Clé de contrôle : " + (analyse.est_valide ? "valide ✓" : "invalide ✗") +
+      lignes.push("Clé de contrôle : " + (analyse.est_valide ? "valide" : "invalide") +
         " (calculée " + d.cle_calculee + ", lue " + d.cle_fournie + ")");
     }
     if (d.alphanumerique !== undefined) {
@@ -85,7 +85,70 @@
     return lignes;
   }
 
+  // Que faire après chaque anomalie (FS_7.2) : le titre vient de l'API, le conseil de l'IHM
+  const CONSEILS = {
+    IMAGE_INVALIDE: "Choisissez une photo PNG ou JPEG de 5 Mo maximum.",
+    AUCUN_CODE: "Cadrez le code en entier, net et sans reflet, puis réessayez.",
+    VALEUR_INVALIDE: "Le code est peut-être abîmé ou mal imprimé. Rescannez-le de plus près.",
+    VALEUR_INCONNUE: "Cette valeur n'a encore jamais été scannée. Vérifiez qu'elle est saisie exactement.",
+    PARAMETRE_INVALIDE: "Saisissez le texte du QR code ou le numéro du code-barres.",
+    SERVICE_INDISPONIBLE: "Rien n'a été enregistré. Réessayez dans quelques instants.",
+  };
+
+  /** Anomalie prête à afficher : { titre, conseil, valeurLue }. */
+  function detailErreur(statut, corps) {
+    const message = messageErreur(statut, corps).replace(/^Erreur : /, "").replace(/ \(valeur lue : .*\)$/, "");
+    let code = corps && corps.error_code;
+    if (!code && (statut === 0 || statut >= 502)) code = "SERVICE_INDISPONIBLE";
+    if (!code && statut === 413) code = "IMAGE_INVALIDE";
+    return {
+      titre: message,
+      conseil: CONSEILS[code] || "Réessayez. Si le problème continue, rechargez la page.",
+      valeurLue: corps && corps.error_code === "VALEUR_INVALIDE" ? corps.code || null : null,
+    };
+  }
+
+  /** Vrai si la valeur est un lien web que l'on peut proposer d'ouvrir (http ou https uniquement). */
+  function estLienWeb(valeur) {
+    if (typeof valeur !== "string" || !/^https?:\/\//i.test(valeur)) return false;
+    try {
+      const url = new URL(valeur);
+      return url.protocol === "http:" || url.protocol === "https:";
+    } catch (e) {
+      return false;
+    }
+  }
+
+  /** Heure courte "14:05" (heure locale, ou fuseau imposé pour les tests). */
+  function formaterHeure(iso, fuseau) {
+    const d = new Date(iso);
+    if (!iso || isNaN(d.getTime())) return "";
+    const options = { hour: "2-digit", minute: "2-digit" };
+    if (fuseau) options.timeZone = fuseau;
+    return d.toLocaleTimeString("fr-FR", options);
+  }
+
+  /** Historique de la session : le scan le plus récent en tête, une ligne par valeur. */
+  function ajouterHistorique(liste, resultat, max) {
+    const limite = max || 8;
+    if (!resultat || !resultat.code) return liste || [];
+    const suivi = resultat.suivi || {};
+    const entree = {
+      valeur: resultat.code,
+      type: resultat.type || "Code",
+      scan_count: suivi.scan_count,
+      last_scan: suivi.last_scan,
+    };
+    const autres = (liste || []).filter((e) => e.valeur !== entree.valeur);
+    return [entree].concat(autres).slice(0, limite);
+  }
+
   return {
+    CONSEILS,
+    detailErreur,
+    estLienWeb,
+    formaterHeure,
+    ajouterHistorique,
     FORMATS_ACCEPTES,
     TAILLE_MAX,
     validerFichier,

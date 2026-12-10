@@ -62,7 +62,7 @@ test("lignesAnalyse décrit un EAN-13", () => {
     details: { cle_calculee: 3, cle_fournie: 3, origine_gs1: "France / Monaco" },
   });
   assert.ok(lignes.includes("Origine GS1 : France / Monaco"));
-  assert.ok(lignes.some((l) => l.startsWith("Clé de contrôle : valide")));
+  assert.ok(lignes.includes("Clé de contrôle : valide (calculée 3, lue 3)"));
   assert.ok(lignes.includes("Longueur : 13 caractères"));
 });
 
@@ -82,4 +82,52 @@ test("messageErreur affiche la valeur lue quand elle est invalide", () => {
 test("messageLectureCamera conseille l'utilisateur après plusieurs échecs", () => {
   assert.match(lib.messageLectureCamera(0), /Lecture en cours/);
   assert.match(lib.messageLectureCamera(5), /rapprochez le code.*5 images/);
+});
+
+test("detailErreur sépare le constat de l'action à faire", () => {
+  const e = lib.detailErreur(422, { error_code: "AUCUN_CODE", error: "Aucun code détecté" });
+  assert.equal(e.titre, "Aucun code détecté");
+  assert.match(e.conseil, /Cadrez le code/);
+  assert.equal(e.valeurLue, null);
+});
+
+test("detailErreur garde la valeur lue d'un code invalide", () => {
+  const e = lib.detailErreur(422, {
+    error_code: "VALEUR_INVALIDE", error: "Valeur invalide : Clé de contrôle erronée", code: "3017620422009",
+  });
+  assert.equal(e.titre, "Valeur invalide : Clé de contrôle erronée");
+  assert.equal(e.valeurLue, "3017620422009");
+});
+
+test("detailErreur traite un serveur muet comme un service indisponible", () => {
+  const e = lib.detailErreur(0, null);
+  assert.equal(e.titre, "Service indisponible");
+  assert.equal(e.conseil, lib.CONSEILS.SERVICE_INDISPONIBLE);
+});
+
+test("estLienWeb n'accepte que http et https", () => {
+  assert.equal(lib.estLienWeb("https://www.u-picardie.fr"), true);
+  assert.equal(lib.estLienWeb("http://exemple.fr/a?b=1"), true);
+  assert.equal(lib.estLienWeb("javascript:alert(1)"), false);
+  assert.equal(lib.estLienWeb("https://"), false);
+  assert.equal(lib.estLienWeb("67430"), false);
+});
+
+test("formaterHeure produit une heure courte", () => {
+  assert.equal(lib.formaterHeure("2026-12-10T14:05:09Z", "UTC"), "14:05");
+  assert.equal(lib.formaterHeure(null), "");
+});
+
+test("ajouterHistorique place le dernier scan en tête sans doublon", () => {
+  let h = lib.ajouterHistorique([], { code: "A", type: "QR", suivi: { scan_count: 1 } });
+  h = lib.ajouterHistorique(h, { code: "B", type: "EAN-13", suivi: { scan_count: 1 } });
+  h = lib.ajouterHistorique(h, { code: "A", type: "QR", suivi: { scan_count: 2 } });
+  assert.deepEqual(h.map((e) => [e.valeur, e.scan_count]), [["A", 2], ["B", 1]]);
+});
+
+test("ajouterHistorique respecte la taille maximale", () => {
+  let h = [];
+  for (let i = 0; i < 12; i++) h = lib.ajouterHistorique(h, { code: "v" + i, suivi: {} }, 8);
+  assert.equal(h.length, 8);
+  assert.equal(h[0].valeur, "v11");
 });

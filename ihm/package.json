@@ -1,12 +1,15 @@
 {
   "name": "qrcode-ihm",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
-  "description": "IHM web du projet QR / EAN13 (React 18 servi en statique par Nginx)",
+  "description": "IHM web du projet QR / EAN13 (React 18 et polices servis en statique par Nginx)",
   "scripts": {
     "test": "node --test tests/lib.test.js"
   },
   "dependencies": {
+    "@fontsource/atkinson-hyperlegible-mono": "5.3.1",
+    "@fontsource/atkinson-hyperlegible-next": "5.3.1",
+    "@fontsource/barlow-condensed": "5.3.1",
     "react": "18.3.1",
     "react-dom": "18.3.1"
   }
