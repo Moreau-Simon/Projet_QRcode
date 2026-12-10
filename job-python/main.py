@@ -5,7 +5,7 @@ Reçoit une image déjà validée par l'Ambassadeur et produit une valeur décod
 qualifiée et normalisée. Le découpage suit l'analyse fonctionnelle :
 
   FP2 Détecter et décoder un code
-      FS_2.1 pretraiter_image     : niveaux de gris + contraste
+      FS_2.1 pretraiter_image     : niveaux de gris + plusieurs ajustements de contraste
       FS_2.2 localiser_code       : recherche du code sous plusieurs angles
       FS_2.3 extraire_valeur      : lecture du contenu brut
   FP3 Qualifier la valeur décodée
@@ -27,7 +27,7 @@ import re
 import unicodedata
 
 from flask import Flask, jsonify, request
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 from pyzbar.pyzbar import decode
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [job-python] %(levelname)s %(message)s")
@@ -102,6 +102,9 @@ class ValeurInvalide(Exception):
 # Table de renforcement du contraste : pixel x 1.5, borné à 255
 CONTRASTE = [min(255, int(p * 1.5 + 0.5)) for p in range(256)]
 
+# En dessous de cette largeur (ex. webcam 640x480), une version agrandie x2 est aussi essayée
+LARGEUR_AGRANDISSEMENT = 1000
+
 
 def lire_image(contenu: bytes):
     """Décode les octets reçus en image (Pillow). Renvoie None si illisible."""
@@ -116,8 +119,24 @@ def lire_image(contenu: bytes):
 
 
 def pretraiter_image(image):
-    """FS_2.1 : conversion en niveaux de gris puis renforcement du contraste."""
-    return image.convert("L").point(CONTRASTE)
+    """
+    FS_2.1 : conversion en niveaux de gris puis ajustement du contraste.
+
+    Un renforcement fixe sature les images déjà claires (QR code sur papier blanc ou sur
+    un écran de téléphone filmé par une webcam) : les modules clairs et foncés deviennent
+    blancs tous les deux. On produit donc plusieurs versions, de la plus neutre à la plus
+    forte, essayées dans cet ordre :
+      1. niveaux de gris sans retouche ;
+      2. étirement automatique de l'histogramme (s'adapte aux images sombres ou claires) ;
+      3. renforcement fixe x1.5 (images ternes) ;
+      4. pour les petites images, version 1 agrandie x2 (petits codes peu résolus).
+    """
+    gris = image.convert("L")
+    versions = [gris, ImageOps.autocontrast(gris, cutoff=1), gris.point(CONTRASTE)]
+    largeur, hauteur = gris.size
+    if largeur < LARGEUR_AGRANDISSEMENT:
+        versions.append(gris.resize((largeur * 2, hauteur * 2), Image.BICUBIC))
+    return versions
 
 
 def rotate_image(image, angle):
@@ -125,16 +144,18 @@ def rotate_image(image, angle):
     return image.rotate(angle, resample=Image.BILINEAR)
 
 
-def localiser_code(image_pretraitee):
+def localiser_code(versions):
     """
-    FS_2.2 : cherche un code en faisant pivoter l'image par pas de 15°.
+    FS_2.2 : cherche un code dans chaque version prétraitée, en faisant pivoter l'image
+    par pas de 15° (utile aux codes-barres ; un QR code est lu quel que soit son angle).
     Renvoie (code_pyzbar, angle) ou (None, None) si aucun code n'est trouvé.
     """
     for angle in ANGLES:
-        image = image_pretraitee if angle == 0 else rotate_image(image_pretraitee, angle)
-        codes = decode(image)
-        if codes:
-            return codes[0], angle
+        for version in versions:
+            image = version if angle == 0 else rotate_image(version, angle)
+            codes = decode(image)
+            if codes:
+                return codes[0], angle
     return None, None
 
 

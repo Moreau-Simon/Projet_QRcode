@@ -26,7 +26,11 @@
 
   /** FS_7.2 : message explicite à partir de la réponse de l'API. */
   function messageErreur(statut, corps) {
-    if (corps && corps.error) return "Erreur : " + corps.error;
+    if (corps && corps.error) {
+      // Valeur lue mais invalide : on la montre pour que l'utilisateur sache ce qui a été lu
+      const lue = corps.error_code === "VALEUR_INVALIDE" && corps.code ? " (valeur lue : " + corps.code + ")" : "";
+      return "Erreur : " + corps.error + lue;
+    }
     if (statut === 502 || statut === 503 || statut === 504 || statut === 0) {
       return "Erreur : Service indisponible";
     }
@@ -37,6 +41,13 @@
   /** En mode caméra, une image sans code n'est pas une erreur : on continue à lire. */
   function estAucunCode(corps) {
     return !!corps && corps.error_code === "AUCUN_CODE";
+  }
+
+  /** Mode caméra : message d'attente, avec un conseil après plusieurs images sans code. */
+  function messageLectureCamera(tentatives) {
+    if (tentatives < 4) return "Lecture en cours : présentez un code devant la caméra…";
+    return "Aucun code détecté pour l'instant : rapprochez le code, gardez-le net et bien éclairé, " +
+      "sans reflet (" + tentatives + " images analysées)…";
   }
 
   /** Date ISO -> "10/12/2026 à 15:04:05" (heure locale, ou fuseau imposé pour les tests). */
@@ -80,6 +91,7 @@
     validerFichier,
     messageErreur,
     estAucunCode,
+    messageLectureCamera,
     formaterDate,
     texteCompteur,
     lignesAnalyse,

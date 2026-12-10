@@ -54,3 +54,5 @@
 .consult label { color: #344054; font-size: 14px; font-weight: 650; }
 .text-input { flex: 1; min-width: 200px; min-height: 44px; padding: 0 12px; border: 1px solid #e0e4ed; border-radius: 12px; color: #182230; }
 .text-input:focus, .button:focus-visible, .tab:focus-visible { outline: 2px solid #6956d8; outline-offset: 2px; }
+.result-label { margin-top: 6px; color: #697586; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.result-code { margin-top: 4px; padding: 10px 14px; border: 1px solid #cce8d6; border-radius: 10px; background: white; color: #182230; font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 22px; font-weight: 700; overflow-wrap: anywhere; user-select: all; }

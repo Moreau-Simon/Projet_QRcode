@@ -72,3 +72,14 @@ test("lignesAnalyse décrit un QR code et une anomalie", () => {
     .includes("Anomalie : Clé de contrôle erronée"));
   assert.deepEqual(lib.lignesAnalyse(null), []);
 });
+
+test("messageErreur affiche la valeur lue quand elle est invalide", () => {
+  const corps = { error_code: "VALEUR_INVALIDE", error: "Valeur invalide : Clé de contrôle erronée", code: "3017620422009" };
+  assert.equal(lib.messageErreur(422, corps),
+    "Erreur : Valeur invalide : Clé de contrôle erronée (valeur lue : 3017620422009)");
+});
+
+test("messageLectureCamera conseille l'utilisateur après plusieurs échecs", () => {
+  assert.match(lib.messageLectureCamera(0), /Lecture en cours/);
+  assert.match(lib.messageLectureCamera(5), /rapprochez le code.*5 images/);
+});

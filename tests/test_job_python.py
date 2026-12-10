@@ -34,11 +34,21 @@ class TestDecodage(unittest.TestCase):
         self.assertEqual(job.rotate_image(img, 45).size, img.size)
 
     def test_pretraitement_produit_une_image_en_niveaux_de_gris(self):
-        gris = job.pretraiter_image(image_unie(60, 50, (100, 100, 100)))
-        self.assertEqual(gris.mode, "L")
-        self.assertEqual(gris.size, (60, 50))
-        self.assertEqual(gris.getpixel((0, 0)), 150)  # contraste x1.5
-        self.assertEqual(job.pretraiter_image(image_unie(1, 1, (200, 200, 200))).getpixel((0, 0)), 255)
+        versions = job.pretraiter_image(image_unie(60, 50, (100, 100, 100)))
+        self.assertTrue(all(v.mode == "L" for v in versions))
+        brut, _, renforce, agrandie = versions
+        self.assertEqual(brut.getpixel((0, 0)), 100)       # gris sans retouche en premier
+        self.assertEqual(renforce.getpixel((0, 0)), 150)   # contraste x1.5
+        self.assertEqual(agrandie.size, (120, 100))        # petite image agrandie x2
+
+    def test_pretraitement_grande_image_non_agrandie(self):
+        self.assertEqual(len(job.pretraiter_image(image_unie(1280, 720, (0, 0, 0)))), 3)
+
+    def test_image_claire_lisible_malgre_la_saturation(self):
+        """Régression : un QR code clair (écran, papier blanc) ne doit pas être saturé."""
+        base = job.pretraiter_image(image_unie(10, 10, (180, 180, 180)))
+        self.assertEqual(base[2].getpixel((0, 0)), 255)    # x1.5 sature ce gris clair...
+        self.assertEqual(base[0].getpixel((0, 0)), 180)    # ...mais la version brute reste exploitable
 
     def test_lire_image_illisible(self):
         self.assertIsNone(job.lire_image(b"pas une image"))

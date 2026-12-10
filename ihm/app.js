@@ -9,7 +9,9 @@
 (function () {
   "use strict";
   const h = React.createElement;
-  const { validerFichier, messageErreur, estAucunCode, texteCompteur, lignesAnalyse, formaterDate } = window.QrLib;
+  const {
+    validerFichier, messageErreur, estAucunCode, texteCompteur, lignesAnalyse, formaterDate, messageLectureCamera,
+  } = window.QrLib;
   const INTERVALLE_CAMERA_MS = 1500;
 
   async function appelerApi(url, options) {
@@ -33,7 +35,8 @@
         typeof suivi.scan_count === "number" &&
           h("span", { className: "small-button" }, "Scans : " + suivi.scan_count)
       ),
-      h("div", { className: "result-value" }, h("strong", null, "Valeur : "), resultat.code),
+      h("div", { className: "result-label" }, "Valeur lue"),
+      h("div", { className: "result-code" }, resultat.code),
       h("ul", { className: "result-list" },
         typeof resultat.angle_detecte === "number" &&
           h("li", null, "Angle de lecture : " + resultat.angle_detecte + "°"),
@@ -61,6 +64,7 @@
     const videoRef = React.useRef(null);
     const fluxRef = React.useRef(null);
     const enCoursRef = React.useRef(false);
+    const tentativesRef = React.useRef(0);
     const canvasRef = React.useRef(document.createElement("canvas"));
 
     const reinitialiser = () => { setResultat(null); setMessage(""); };
@@ -83,7 +87,11 @@
         if (depuisCamera) arreterCamera();
         return;
       }
-      if (depuisCamera && estAucunCode(r.corps)) return;
+      if (depuisCamera && estAucunCode(r.corps)) {
+        tentativesRef.current += 1;
+        setMessage(messageLectureCamera(tentativesRef.current));
+        return;
+      }
       setResultat(null);
       setMessage(messageErreur(r.statut, r.corps));
     }, [arreterCamera]);
@@ -117,11 +125,15 @@
         return;
       }
       try {
-        const flux = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+        // Résolution HD demandée : en 640x480 (défaut de nombreuses webcams) un petit code est illisible
+        const flux = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } },
+        });
         fluxRef.current = flux;
         if (videoRef.current) { videoRef.current.srcObject = flux; await videoRef.current.play(); }
+        tentativesRef.current = 0;
         setCamera(true);
-        setMessage("Lecture en cours : présentez un code devant la caméra…");
+        setMessage(messageLectureCamera(0));
       } catch (e) {
         setMessage("Erreur : accès à la caméra refusé ou impossible");
       }
