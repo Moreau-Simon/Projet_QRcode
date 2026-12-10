@@ -6,7 +6,7 @@ qualifiée et normalisée. Le découpage suit l'analyse fonctionnelle :
 
   FP2 Détecter et décoder un code
       FS_2.1 pretraiter_image     : niveaux de gris + plusieurs ajustements de contraste
-      FS_2.2 localiser_code       : recherche du code sous plusieurs angles
+      FS_2.2 localiser_code       : recherche du code sous plusieurs angles et en négatif
       FS_2.3 extraire_valeur      : lecture du contenu brut
   FP3 Qualifier la valeur décodée
       FS_3.1 identifier_symbologie
@@ -148,6 +148,11 @@ def localiser_code(versions):
     """
     FS_2.2 : cherche un code dans chaque version prétraitée, en faisant pivoter l'image
     par pas de 15° (utile aux codes-barres ; un QR code est lu quel que soit son angle).
+
+    Les codes en couleurs inversées (modules clairs sur fond foncé, par exemple le QR
+    d'ajout d'ami de Clash Royale ou un QR affiché en mode sombre) ne sont pas lus par
+    zbar : chaque version est donc aussi essayée en négatif. Le négatif n'est testé qu'à
+    0°, après les versions normales, pour ne pas ralentir la lecture des codes classiques.
     Renvoie (code_pyzbar, angle) ou (None, None) si aucun code n'est trouvé.
     """
     for angle in ANGLES:
@@ -156,6 +161,11 @@ def localiser_code(versions):
             codes = decode(image)
             if codes:
                 return codes[0], angle
+        if angle == 0:
+            for version in versions:
+                codes = decode(ImageOps.invert(version))
+                if codes:
+                    return codes[0], 0
     return None, None
 
 

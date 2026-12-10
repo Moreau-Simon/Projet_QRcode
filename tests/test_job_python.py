@@ -50,6 +50,32 @@ class TestDecodage(unittest.TestCase):
         self.assertEqual(base[2].getpixel((0, 0)), 255)    # x1.5 sature ce gris clair...
         self.assertEqual(base[0].getpixel((0, 0)), 180)    # ...mais la version brute reste exploitable
 
+    def test_code_en_couleurs_inversees_lu_en_negatif(self):
+        """Régression : QR clair sur fond foncé (ex. ajout d'ami Clash Royale) non détecté."""
+        code = SimpleNamespace(data=b"https://exemple.fr", type="QRCODE")
+
+        def decode_negatif_seulement(image):
+            # Le faux décodeur ne lit que l'image inversée (gris 100 -> 155)
+            return [code] if image.getpixel((0, 0)) == 155 else []
+
+        with patch.object(job, "decode", side_effect=decode_negatif_seulement):
+            trouve, angle = job.localiser_code(job.pretraiter_image(image_unie(1280, 720, (100, 100, 100))))
+        self.assertIs(trouve, code)
+        self.assertEqual(angle, 0)
+
+    def test_negatif_essaye_apres_les_versions_normales(self):
+        """Un code classique est trouvé sans passer par le négatif."""
+        vus = []
+        code = SimpleNamespace(data=b"67430", type="CODE39")
+
+        def decode_trace(image):
+            vus.append(image.getpixel((0, 0)))
+            return [code]
+
+        with patch.object(job, "decode", side_effect=decode_trace):
+            job.localiser_code(job.pretraiter_image(image_unie(1280, 720, (100, 100, 100))))
+        self.assertEqual(vus, [100])
+
     def test_lire_image_illisible(self):
         self.assertIsNone(job.lire_image(b"pas une image"))
         self.assertIsNone(job.lire_image(b""))
