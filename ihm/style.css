@@ -141,7 +141,9 @@ h2 { margin: 0 0 12px; font: 500 1.6rem/1.1 var(--f-titre); }
   font: 500 clamp(1.5rem, 3.2vw, 2.1rem)/1.2 var(--f-valeur);
   overflow-wrap: anywhere; user-select: all;
 }
-.valeur.longue { font-size: 1.15rem; }
+/* URL et textes : taille de lecture, coupure aux / et . plutôt qu'en plein mot */
+.valeur.moyenne { font-size: 1.15rem; line-height: 1.4; overflow-wrap: break-word; word-break: break-all; }
+.valeur.longue { font-size: 1rem; line-height: 1.45; word-break: break-all; }
 
 .compteur { display: flex; align-items: baseline; gap: 10px; padding: 12px 0; border-top: 1px dashed var(--trait); border-bottom: 1px dashed var(--trait); }
 .compteur b { font: 700 3rem/0.9 var(--f-titre); }

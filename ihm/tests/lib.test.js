@@ -131,3 +131,11 @@ test("ajouterHistorique respecte la taille maximale", () => {
   assert.equal(h.length, 8);
   assert.equal(h[0].valeur, "v11");
 });
+
+test("tailleValeur garde les numéros en grand et réduit URL et textes longs", () => {
+  assert.equal(lib.tailleValeur("3017620422003"), "courte");
+  assert.equal(lib.tailleValeur("67430"), "courte");
+  assert.equal(lib.tailleValeur("https://u.fr"), "moyenne");
+  assert.equal(lib.tailleValeur("https://www.u-picardie.fr/iut-amiens"), "moyenne");
+  assert.equal(lib.tailleValeur("x".repeat(61)), "longue");
+});

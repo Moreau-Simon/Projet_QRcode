@@ -143,8 +143,20 @@
     return [entree].concat(autres).slice(0, limite);
   }
 
+  /**
+   * Taille d'affichage de la valeur lue : un numéro court (EAN, code interne) est
+   * affiché en grand ; une URL ou un texte long passe en taille de lecture courante.
+   */
+  function tailleValeur(valeur) {
+    const texte = String(valeur || "");
+    if (texte.length > 60) return "longue";
+    if (texte.length > 20 || /^[a-z][a-z0-9+.-]*:/i.test(texte)) return "moyenne";
+    return "courte";
+  }
+
   return {
     CONSEILS,
+    tailleValeur,
     detailErreur,
     estLienWeb,
     formaterHeure,

@@ -13,7 +13,7 @@
   const h = React.createElement;
   const {
     validerFichier, estAucunCode, lignesAnalyse, formaterDate, formaterHeure,
-    messageLectureCamera, detailErreur, estLienWeb, ajouterHistorique,
+    messageLectureCamera, detailErreur, estLienWeb, ajouterHistorique, tailleValeur,
   } = window.QrLib;
   const INTERVALLE_CAMERA_MS = 1500;
 
@@ -74,7 +74,7 @@
         h("span", { className: "symbologie" }, resultat.type || "Code"),
         h("span", { className: "horodatage" }, "Lu à " + formaterHeure(suivi.last_scan))
       ),
-      h("p", { id: "valeur-lue", className: "valeur" + (valeur.length > 60 ? " longue" : "") }, valeur),
+      h("p", { id: "valeur-lue", className: "valeur " + tailleValeur(valeur) }, valeur),
       h(Compteur, { suivi }),
       h("dl", { className: "details" },
         typeof resultat.angle_detecte === "number" && [
