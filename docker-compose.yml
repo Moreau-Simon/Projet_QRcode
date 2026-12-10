@@ -1,58 +1,128 @@
+# ==============================================================================
+# Projet QR / EAN13 - orchestration complète
+#
+#   cp .env.example .env   (puis définir les mots de passe)
+#   docker compose up --build
+#   -> http://localhost:8080  (SEUL port publié sur l'hôte)
+#
+# Réseaux :
+#   frontend-net : ihm <-> ambassadeur           (seul réseau relié à l'hôte)
+#   backend-net  : ambassadeur <-> job-python, data-csharp   (internal)
+#   data-net     : data-csharp <-> psql, redis               (internal)
+# ==============================================================================
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+  logging: *default-logging
+
 services:
-  # 1. Frontend & Reverse Proxy (exposé sur le port 8080)
+  # 1. IHM web + reverse proxy (point d'entrée unique, port 8080 de l'hôte)
   ihm:
     build: ./ihm
+    <<: *hardening
+    restart: unless-stopped
     ports:
-      - "8080:80" # port 8080 de l'hôte -> port 80 du conteneur Nginx
+      - "8080:80"
     depends_on:
-      - ambassadeur
+      ambassadeur:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
     networks:
       - frontend-net
 
-  # 2. Routeur Python (Flask, port interne 8000)
+  # 2. Ambassadeur / API (Python) : validation des paramètres et orchestration
   ambassadeur:
     build: ./ambassadeur
+    <<: *hardening
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
     environment:
-      - JOB_URL=${JOB_URL:-http://job-python:5000/scan}
-      - DATA_URL=${DATA_URL:-http://data-csharp:5000/api/save}
+      JOB_URL: http://job-python:5000
+      DATA_URL: http://data-csharp:5000
+      HTTP_TIMEOUT: ${HTTP_TIMEOUT:-30}
     depends_on:
-      - job-python
-      - data-csharp
+      job-python:
+        condition: service_healthy
+      data-csharp:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
     networks:
       - frontend-net
       - backend-net
 
-  # 3. Traitement de l'image (Flask, port interne 5000)
+  # 3. Data Process (Python) : décodage, qualification et normalisation
   job-python:
     build: ./job-python
+    <<: *hardening
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
     networks:
       - backend-net
 
-  # 4. Dataware C# (ASP.NET, port interne 5000)
+  # 4. Data Access (C#) : seul service autorisé à joindre PostgreSQL et Redis
   data-csharp:
     build: ./data-csharp
-    restart: on-failure
+    <<: *hardening
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
     environment:
-      - PSQL_HOST=${PSQL_HOST:-psql}
-      - PSQL_PORT=${PSQL_PORT:-5432}
-      - POSTGRES_DB=${POSTGRES_DB:-ma_base_de_donnees}
-      - APP_DB_USER=${APP_DB_USER:-data_user}
-      - APP_DB_PASSWORD=${APP_DB_PASSWORD:-data_secure_password}
-      - REDIS_HOST=${REDIS_HOST:-redis}
-      - REDIS_PORT=${REDIS_PORT:-6379}
+      PSQL_HOST: psql
+      PSQL_PORT: "5432"
+      POSTGRES_DB: ${POSTGRES_DB:?Copier .env.example en .env}
+      APP_DB_USER: ${APP_DB_USER:?Copier .env.example en .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Copier .env.example en .env et definir APP_DB_PASSWORD}
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+      CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-3600}
     depends_on:
-      redis:
-        condition: service_healthy
       psql:
         condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:5000/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
     networks:
       - backend-net
       - data-net
 
-  # 5. Cache
+  # 5. Cache (Redis) : cache volatil, sans persistance disque, mémoire bornée
   redis:
-    image: redis:alpine
-    restart: on-failure
+    image: redis:7-alpine
+    <<: *hardening
+    restart: unless-stopped
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -61,19 +131,23 @@ services:
     networks:
       - data-net
 
-  # 6. Base relationnelle
+  # 6. Base de données (PostgreSQL) : persistance dans le volume pgdata
   psql:
     image: postgres:15-alpine
-    restart: on-failure
+    <<: *hardening
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-super_postgres_password_2026}
-      POSTGRES_DB: ${POSTGRES_DB:-ma_base_de_donnees}
+      POSTGRES_DB: ${POSTGRES_DB:?Copier .env.example en .env}
+      POSTGRES_USER: ${POSTGRES_USER:?Copier .env.example en .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Copier .env.example en .env et definir POSTGRES_PASSWORD}
+      # Lues par init-db/01-init-app-user.sh pour créer le compte applicatif
+      APP_DB_USER: ${APP_DB_USER:?Copier .env.example en .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Copier .env.example en .env et definir APP_DB_PASSWORD}
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./init-db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./init-db:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-ma_base_de_donnees}"]
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -85,8 +159,10 @@ networks:
     driver: bridge
   backend-net:
     driver: bridge
+    internal: true
   data-net:
     driver: bridge
+    internal: true
 
 volumes:
   pgdata:

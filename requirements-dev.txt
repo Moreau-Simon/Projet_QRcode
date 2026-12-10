@@ -1,0 +1,8 @@
+# Dépendances pour lancer les tests unitaires Python en local :
+#   python -m pip install -r requirements-dev.txt
+# (versions non figées pour rester installables sur toute version récente de Python ;
+#  les versions exactes utilisées dans les conteneurs sont dans */requirements.txt)
+Flask
+requests
+Pillow
+pyzbar

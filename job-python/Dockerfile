@@ -1,24 +1,28 @@
-# Utiliser une image Python officielle légère
+# Image Python officielle légère
 FROM python:3.11-slim
 
-# Définir le répertoire de travail
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1
+
 WORKDIR /app
 
-# Installer les dépendances système requises pour OpenCV headless et Pyzbar (sans libgl1 superflu)
-RUN apt-get update && apt-get install -y \
-    libzbar0 \
-    libglib2.0-0 \
+# Seule dépendance système nécessaire : libzbar (bibliothèque native utilisée par pyzbar)
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libzbar0 \
     && rm -rf /var/lib/apt/lists/*
 
-# Copier le fichier des dépendances et les installer
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install -r requirements.txt
 
-# Copier le code de l'application
 COPY main.py .
 
-# Exposer le port interne du Job (Flask utilise 5000 par défaut)
+# Exécution sans privilèges
+RUN useradd --system --no-create-home --uid 10001 appuser
+USER appuser
+
 EXPOSE 5000
 
-# Commande pour démarrer Flask
-CMD ["python", "main.py"]
+# Serveur WSGI de production (le serveur intégré de Flask est réservé au développement)
+CMD ["gunicorn", "--bind", "0.0.0.0:5000", "--workers", "2", "--timeout", "60", "--access-logfile", "-", "main:app"]

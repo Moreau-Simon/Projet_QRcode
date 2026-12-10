@@ -6,3 +6,5 @@ __pycache__/
 .env
 .git
 .gitignore
+Dockerfile
+.dockerignore

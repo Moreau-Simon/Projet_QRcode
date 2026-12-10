@@ -241,3 +241,5 @@ TestResults/
 # Configurations locales (pour éviter d'envoyer des mots de passe en clair sur Github)
 appsettings.Development.json
 appsettings.local.json
+# Node (IHM)
+node_modules/

@@ -1,39 +1,46 @@
 ﻿# ==============================================================================
-# Script d'exécution automatisée des tests unitaires (Python & C#)
-# R5.A.7 - Mise en pratique conteneurisation (Jalon J7)
+# Exécution de TOUS les tests unitaires du projet (jalon J7) :
+#   1. Python  : ambassadeur + job-python      (unittest)
+#   2. C#      : data-csharp                   (xUnit)
+#   3. JS      : IHM                           (node --test, ou conteneur node si Node absent)
+# Usage : powershell -ExecutionPolicy Bypass -File .\run_tests.ps1
+# Prérequis Python : python -m pip install -r requirements-dev.txt
 # ==============================================================================
-
 $ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+$env:PYTHONIOENCODING = "utf-8"
 
-Write-Host "`n=======================================================" -ForegroundColor Cyan
-Write-Host " [Projet_QRcode] Lancement de la suite de Tests Unitaires" -ForegroundColor Cyan
-Write-Host "=======================================================`n" -ForegroundColor Cyan
+function Write-Titre([string]$texte) {
+    Write-Host "`n-------------------------------------------------------" -ForegroundColor Yellow
+    Write-Host " $texte" -ForegroundColor Yellow
+    Write-Host "-------------------------------------------------------" -ForegroundColor Yellow
+}
 
-# 1. Tests Python
-Write-Host "-------------------------------------------------------" -ForegroundColor Yellow
-Write-Host " [1/2] Tests Unitaires Python (Job-Python & Ambassadeur)" -ForegroundColor Yellow
-Write-Host "-------------------------------------------------------" -ForegroundColor Yellow
+function Stop-SiEchec([string]$partie) {
+    if ($LASTEXITCODE -ne 0) {
+        Write-Host "`nEchec des tests $partie." -ForegroundColor Red
+        exit 1
+    }
+}
 
+Write-Titre "[1/3] Tests unitaires Python (Ambassadeur & Job-Python)"
 python -m unittest discover -s tests -p "test_*.py" -v
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "`n❌ Échec des tests unitaires Python." -ForegroundColor Red
-    exit 1
-}
-Write-Host "`n✅ Succès : Tous les tests unitaires Python sont passés avec succès." -ForegroundColor Green
+Stop-SiEchec "Python"
 
-# 2. Tests C# .NET
-Write-Host "`n-------------------------------------------------------" -ForegroundColor Yellow
-Write-Host " [2/2] Tests Unitaires C# .NET (DataService.Tests)" -ForegroundColor Yellow
-Write-Host "-------------------------------------------------------" -ForegroundColor Yellow
+Write-Titre "[2/3] Tests unitaires C# (DataService)"
+dotnet test data-csharp.Tests/data-csharp.Tests.csproj --verbosity minimal
+Stop-SiEchec "C#"
 
-dotnet test data-csharp.Tests/data-csharp.Tests.csproj --verbosity normal
-if ($LASTEXITCODE -ne 0) {
-    Write-Host "`n❌ Échec des tests unitaires C#." -ForegroundColor Red
-    exit 1
+Write-Titre "[3/3] Tests unitaires JavaScript (IHM)"
+if (Get-Command node -ErrorAction SilentlyContinue) {
+    node --test ihm/tests/lib.test.js
+} else {
+    Write-Host "Node.js absent : exécution dans le conteneur node:20-alpine"
+    docker run --rm -v "${PWD}/ihm:/ihm:ro" -w /ihm node:20-alpine node --test tests/lib.test.js
 }
-Write-Host "`n✅ Succès : Tous les tests unitaires C# sont passés avec succès." -ForegroundColor Green
+Stop-SiEchec "JavaScript"
 
 Write-Host "`n=======================================================" -ForegroundColor Green
-Write-Host " 🎉 Tous les tests unitaires du projet ont réussi !" -ForegroundColor Green
+Write-Host " Tous les tests unitaires du projet ont réussi." -ForegroundColor Green
 Write-Host "=======================================================`n" -ForegroundColor Green
 exit 0

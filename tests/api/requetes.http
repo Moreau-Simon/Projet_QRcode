@@ -1,0 +1,47 @@
+### Collection de requêtes (extension VS Code "REST Client" ou IntelliJ HTTP Client)
+@base = http://localhost:8080
+
+### 1. Scan d'une image (scénario nominal)
+POST {{base}}/api/scan
+Content-Type: multipart/form-data; boundary=limite
+
+--limite
+Content-Disposition: form-data; name="file"; filename="scan.jpg"
+Content-Type: image/jpeg
+
+< ../../picture/code-barre_PC-UPJV_67430(1).jpg
+--limite--
+
+### 2. Consultation du compteur d'une valeur (FP6)
+GET {{base}}/api/scan?valeur=67430
+
+### 3. Consultation d'une URL issue d'un QR code (valeur encodée)
+GET {{base}}/api/scan?valeur=https%3A%2F%2Fwww.u-picardie.fr
+
+### 4. Valeur jamais scannée -> 404 VALEUR_INCONNUE
+GET {{base}}/api/scan?valeur=inconnue-123
+
+### 5. Paramètre manquant -> 400 PARAMETRE_INVALIDE
+GET {{base}}/api/scan
+
+### 6. Image sans code -> 422 AUCUN_CODE
+POST {{base}}/api/scan
+Content-Type: multipart/form-data; boundary=limite
+
+--limite
+Content-Disposition: form-data; name="file"; filename="sans-code.png"
+Content-Type: image/png
+
+< ./fixtures/sans-code.png
+--limite--
+
+### 7. Fichier non image -> 415 IMAGE_INVALIDE
+POST {{base}}/api/scan
+Content-Type: multipart/form-data; boundary=limite
+
+--limite
+Content-Disposition: form-data; name="file"; filename="faux.png"
+Content-Type: image/png
+
+< ./fixtures/pas-une-image.txt
+--limite--

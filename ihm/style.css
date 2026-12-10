@@ -45,3 +45,12 @@
       .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
       @media (max-width: 520px) { .shell { padding: 30px 14px; } .content { padding: 14px; } .camera-box, .upload { min-height: 270px; } .controls > * { flex: 1 1 100%; } }
     
+/* Ajouts : consultation du compteur, liste de résultats, champ texte */
+.hidden { display: none !important; }
+.file-input { margin-top: 12px; }
+.result-list { margin: 10px 0 0; padding-left: 20px; color: #344054; font-size: 13px; line-height: 1.6; }
+.result-text { margin: 8px 0 4px; color: #273548; font-weight: 650; }
+.consult { display: grid; gap: 8px; }
+.consult label { color: #344054; font-size: 14px; font-weight: 650; }
+.text-input { flex: 1; min-width: 200px; min-height: 44px; padding: 0 12px; border: 1px solid #e0e4ed; border-radius: 12px; color: #182230; }
+.text-input:focus, .button:focus-visible, .tab:focus-visible { outline: 2px solid #6956d8; outline-offset: 2px; }

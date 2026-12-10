@@ -1,103 +1,205 @@
-import os
-import io
-import unittest
-from unittest.mock import patch, MagicMock
 import importlib.util
+import io
+import os
+import unittest
+from unittest.mock import MagicMock, patch
+
 import requests
 
-# Chargement dynamique du module ambassadeur
-MODULE_PATH = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "ambassadeur", "main.py"))
-spec = importlib.util.spec_from_file_location("ambassadeur_main", MODULE_PATH)
-ambassadeur_module = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(ambassadeur_module)
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+spec = importlib.util.spec_from_file_location("ambassadeur_main", os.path.join(ROOT, "ambassadeur", "main.py"))
+amb = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(amb)
+
+PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 64
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
+
+SUIVI_DATA = {
+    "status": "success",
+    "source": "postgres",
+    "data": {"valeur": "67430", "symbologie": "CODE-39", "scan_count": 5,
+             "first_scan": "2026-12-01T10:00:00Z", "last_scan": "2026-12-10T14:00:00Z"},
+}
+JOB_OK = {"status": "success", "data": "67430", "type": "CODE-39", "angle_detecte": 30,
+          "analyse": {"symbologie": "CODE-39", "est_valide": True, "details": {}}}
 
 
-class TestAmbassadeur(unittest.TestCase):
+def reponse(status: int, corps=None):
+    r = MagicMock()
+    r.status_code = status
+    if corps is None:
+        r.json.side_effect = ValueError("pas de JSON")
+    else:
+        r.json.return_value = corps
+    return r
 
+
+class BaseTest(unittest.TestCase):
     def setUp(self):
-        self.app = ambassadeur_module.app.test_client()
-        self.app.testing = True
+        self.client = amb.app.test_client()
 
-    def test_scan_sans_fichier(self):
-        """Vérifie que la route /api/scan rejette les requêtes sans fichier joint."""
-        response = self.app.post("/api/scan", data={})
-        self.assertEqual(response.status_code, 400)
-        json_data = response.get_json()
-        self.assertIn("Aucun fichier envoyé", json_data.get("error", ""))
+    def envoyer(self, contenu=PNG, nom="scan.png"):
+        return self.client.post("/api/scan", data={"file": (io.BytesIO(contenu), nom)},
+                                content_type="multipart/form-data")
 
-    @patch("requests.post")
-    def test_scan_succes_avec_mock(self, mock_post):
-        """Vérifie le routage complet d'un scan réussi (Job -> Data C# -> IHM)."""
-        # 1. Mock de la réponse du Job Python
-        job_mock = MagicMock()
-        job_mock.ok = True
-        job_mock.json.return_value = {
-            "status": "success",
-            "data": "67430",
-            "type": "CODE39",
-            "angle_detecte": 30,
-            "analyse": {"symbologie": "CODE39", "est_valide": True}
-        }
 
-        # 2. Mock de la réponse du Dataware C#
-        data_mock = MagicMock()
-        data_mock.ok = True
-        data_mock.json.return_value = {
-            "status": "success",
-            "source": "postgres",
-            "scan_count": 5
-        }
+class TestValidationImage(BaseTest):
+    """FS_1.3 - Valider l'image (avant tout appel aux autres services)."""
 
-        # Séquence de réponses pour requests.post
-        mock_post.side_effect = [job_mock, data_mock]
+    def test_health(self):
+        self.assertEqual(self.client.get("/health").status_code, 200)
 
-        data = {
-            "file": (io.BytesIO(b"fake_image_data"), "test.jpg", "image/jpeg")
-        }
-        response = self.app.post("/api/scan", data=data, content_type="multipart/form-data")
+    def test_sans_fichier(self):
+        r = self.client.post("/api/scan", data={})
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.get_json()["error_code"], "IMAGE_INVALIDE")
 
-        self.assertEqual(response.status_code, 200)
-        json_data = response.get_json()
-        self.assertEqual(json_data.get("status"), "success")
-        self.assertEqual(json_data.get("code"), "67430")
-        self.assertEqual(json_data.get("type"), "CODE39")
-        self.assertEqual(json_data.get("angle_detecte"), 30)
-        self.assertIsNotNone(json_data.get("database_info"))
+    @patch.object(amb.requests, "post")
+    def test_format_non_accepte(self, post):
+        r = self.envoyer(b"GIF89a....", "image.gif")
+        self.assertEqual(r.status_code, 415)
+        self.assertEqual(r.get_json()["error_code"], "IMAGE_INVALIDE")
+        post.assert_not_called()
 
-    @patch("requests.post")
-    def test_scan_aucun_code_detecte(self, mock_post):
-        """Vérifie la réponse lorsque le Job ne trouve aucun code (200 avec code: None pour continuer le stream)."""
-        job_mock = MagicMock()
-        job_mock.ok = True
-        job_mock.json.return_value = {
-            "status": "error",
-            "message": "Aucun code détecté"
-        }
-        mock_post.return_value = job_mock
+    @patch.object(amb.requests, "post")
+    def test_extension_trompeuse_refusee(self, post):
+        r = self.envoyer(b"texte quelconque", "faux.png")
+        self.assertEqual(r.status_code, 415)
+        post.assert_not_called()
 
-        data = {
-            "file": (io.BytesIO(b"image_sans_code"), "vide.jpg", "image/jpeg")
-        }
-        response = self.app.post("/api/scan", data=data, content_type="multipart/form-data")
+    @patch.object(amb.requests, "post")
+    def test_image_trop_lourde(self, post):
+        r = self.envoyer(PNG + b"\x00" * amb.MAX_IMAGE_BYTES)
+        self.assertEqual(r.status_code, 413)
+        self.assertIn("5 Mo", r.get_json()["error"])
+        post.assert_not_called()
 
-        self.assertEqual(response.status_code, 200)
-        json_data = response.get_json()
-        self.assertIsNone(json_data.get("code"))
-        self.assertIn("Aucun code", json_data.get("error"))
+    def test_detecter_format(self):
+        self.assertEqual(amb.detecter_format(PNG), "image/png")
+        self.assertEqual(amb.detecter_format(JPEG), "image/jpeg")
+        self.assertIsNone(amb.detecter_format(b"RIFF....WEBP"))
 
-    @patch("requests.post")
-    def test_scan_service_injoignable(self, mock_post):
-        """Vérifie la gestion d'erreur (502 Bad Gateway) si un microservice est injoignable."""
-        mock_post.side_effect = requests.exceptions.ConnectionError("Connection refused")
 
-        data = {
-            "file": (io.BytesIO(b"image_data"), "scan.jpg", "image/jpeg")
-        }
-        response = self.app.post("/api/scan", data=data, content_type="multipart/form-data")
+class TestScenarioScan(BaseTest):
+    """Scénario nominal et cas d'erreur du diagramme de séquence."""
 
-        self.assertEqual(response.status_code, 502)
-        json_data = response.get_json()
-        self.assertIn("Service injoignable", json_data.get("error", ""))
+    @patch.object(amb.requests, "post")
+    def test_succes_complet(self, post):
+        post.side_effect = [reponse(200, JOB_OK), reponse(200, SUIVI_DATA)]
+        r = self.envoyer(JPEG, "scan.jpg")
+
+        self.assertEqual(r.status_code, 200)
+        corps = r.get_json()
+        self.assertEqual(corps["code"], "67430")
+        self.assertEqual(corps["type"], "CODE-39")
+        self.assertEqual(corps["angle_detecte"], 30)
+        self.assertEqual(corps["suivi"]["scan_count"], 5)
+        self.assertEqual(corps["suivi"]["last_scan"], "2026-12-10T14:00:00Z")
+        # Le Data Access reçoit la valeur ET la symbologie
+        self.assertEqual(post.call_args_list[1].kwargs["json"], {"valeur": "67430", "symbologie": "CODE-39"})
+
+    @patch.object(amb.requests, "post")
+    def test_aucun_code(self, post):
+        post.return_value = reponse(422, {"status": "error", "error_code": "AUCUN_CODE", "message": "x"})
+        r = self.envoyer()
+
+        self.assertEqual(r.status_code, 422)
+        self.assertEqual(r.get_json()["error_code"], "AUCUN_CODE")
+        self.assertEqual(r.get_json()["error"], "Aucun code détecté")
+        self.assertEqual(post.call_count, 1)
+
+    @patch.object(amb.requests, "post")
+    def test_image_illisible_pour_le_decodeur(self, post):
+        post.return_value = reponse(400, {"status": "error", "error_code": "IMAGE_INVALIDE", "message": "x"})
+        r = self.envoyer()
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.get_json()["error_code"], "IMAGE_INVALIDE")
+
+    @patch.object(amb.requests, "post")
+    def test_valeur_invalide_non_enregistree(self, post):
+        post.return_value = reponse(422, {
+            "status": "error", "error_code": "VALEUR_INVALIDE", "message": "x",
+            "data": "3017620422009", "type": "EAN-13", "angle_detecte": 0,
+            "analyse": {"est_valide": False, "details": {"erreur": "Clé de contrôle erronée"}},
+        })
+        r = self.envoyer()
+
+        self.assertEqual(r.status_code, 422)
+        corps = r.get_json()
+        self.assertEqual(corps["error_code"], "VALEUR_INVALIDE")
+        self.assertIn("Clé de contrôle", corps["error"])
+        self.assertEqual(corps["code"], "3017620422009")
+        self.assertEqual(post.call_count, 1)  # Data Access jamais appelé
+
+    @patch.object(amb.requests, "post")
+    def test_decodeur_injoignable(self, post):
+        post.side_effect = requests.exceptions.ConnectionError("refused")
+        r = self.envoyer()
+        self.assertEqual(r.status_code, 503)
+        self.assertEqual(r.get_json()["error_code"], "SERVICE_INDISPONIBLE")
+
+    @patch.object(amb.requests, "post")
+    def test_decodeur_reponse_non_json(self, post):
+        post.return_value = reponse(500)
+        r = self.envoyer()
+        self.assertEqual(r.status_code, 503)
+        self.assertEqual(r.get_json()["error_code"], "SERVICE_INDISPONIBLE")
+
+    @patch.object(amb.requests, "post")
+    def test_service_donnees_injoignable(self, post):
+        post.side_effect = [reponse(200, JOB_OK), requests.exceptions.Timeout("timeout")]
+        r = self.envoyer()
+        self.assertEqual(r.status_code, 503)
+        self.assertEqual(r.get_json()["error_code"], "SERVICE_INDISPONIBLE")
+
+    @patch.object(amb.requests, "post")
+    def test_service_donnees_en_erreur(self, post):
+        post.side_effect = [reponse(200, JOB_OK), reponse(503, {"status": "error"})]
+        r = self.envoyer()
+        self.assertEqual(r.status_code, 503)
+
+
+class TestConsultation(BaseTest):
+    """FP6 - Consulter le compteur d'une valeur."""
+
+    def test_valeur_absente(self):
+        r = self.client.get("/api/scan")
+        self.assertEqual(r.status_code, 400)
+        self.assertEqual(r.get_json()["error_code"], "PARAMETRE_INVALIDE")
+
+    def test_valeur_blanche(self):
+        self.assertEqual(self.client.get("/api/scan?valeur=%20%20").status_code, 400)
+
+    @patch.object(amb.requests, "get")
+    def test_valeur_connue(self, get):
+        get.return_value = reponse(200, SUIVI_DATA)
+        r = self.client.get("/api/scan", query_string={"valeur": "  67430\x07 "})
+
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.get_json()["suivi"]["scan_count"], 5)
+        # FS_6.1 : la valeur est normalisée avant la recherche
+        self.assertEqual(get.call_args.kwargs["params"], {"valeur": "67430"})
+
+    @patch.object(amb.requests, "get")
+    def test_valeur_url_transmise_intacte(self, get):
+        get.return_value = reponse(200, SUIVI_DATA)
+        self.client.get("/api/scan", query_string={"valeur": "https://u-picardie.fr/a?b=1"})
+        self.assertEqual(get.call_args.kwargs["params"], {"valeur": "https://u-picardie.fr/a?b=1"})
+
+    @patch.object(amb.requests, "get")
+    def test_valeur_inconnue(self, get):
+        get.return_value = reponse(404, {"status": "error"})
+        r = self.client.get("/api/scan?valeur=jamais")
+        self.assertEqual(r.status_code, 404)
+        self.assertEqual(r.get_json()["error_code"], "VALEUR_INCONNUE")
+        self.assertEqual(r.get_json()["error"], "Valeur jamais scannée")
+
+    @patch.object(amb.requests, "get")
+    def test_service_donnees_indisponible(self, get):
+        get.side_effect = requests.exceptions.ConnectionError("refused")
+        r = self.client.get("/api/scan?valeur=67430")
+        self.assertEqual(r.status_code, 503)
+        self.assertEqual(r.get_json()["error_code"], "SERVICE_INDISPONIBLE")
 
 
 if __name__ == "__main__":
